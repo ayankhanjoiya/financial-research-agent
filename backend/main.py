@@ -89,6 +89,41 @@ async def get_research(ticker: str):
         raise HTTPException(status_code=404, detail=f"No research found for ticker {clean_ticker}. Run research first.")
     return RESEARCH_CACHE[clean_ticker]
 
+@app.get("/api/research/{ticker}/pdf")
+async def download_pdf_report(ticker: str):
+    """Generate and download publication-quality PDF equity research report."""
+    clean_ticker = ticker.strip().upper()
+    state = RESEARCH_CACHE.get(clean_ticker)
+    
+    if not state:
+        initial_state: ResearchState = {
+            "ticker": clean_ticker,
+            "company_name": clean_ticker,
+            "agent_logs": [],
+            "errors": []
+        }
+        try:
+            state = await asyncio.to_thread(research_graph.invoke, initial_state)
+            RESEARCH_CACHE[clean_ticker] = state
+        except Exception as e:
+            logger.error(f"Error generating research for PDF ({clean_ticker}): {e}")
+            raise HTTPException(status_code=500, detail=f"Failed to generate research for PDF: {e}")
+
+    try:
+        from tools.pdf_generator import build_pdf_report
+        pdf_buffer = build_pdf_report(state)
+        filename = f"{clean_ticker}_Equity_Research_Report.pdf"
+        return StreamingResponse(
+            pdf_buffer,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"'
+            }
+        )
+    except Exception as e:
+        logger.error(f"Error compiling PDF for {clean_ticker}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"PDF generation error: {e}")
+
 @app.get("/api/research/stream/{ticker}")
 async def stream_research(ticker: str):
     """Server-Sent Events (SSE) endpoint to stream agent node events in real-time."""
