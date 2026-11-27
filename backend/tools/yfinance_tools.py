@@ -123,3 +123,91 @@ def fetch_financial_statements(ticker: str) -> Dict[str, Any]:
     except Exception as e:
         logger.error(f"Error fetching statements for {ticker}: {e}")
         return {"error": str(e)}
+
+def fetch_chart_data(ticker: str) -> Dict[str, Any]:
+    """Fetch 1-year daily price history and 4-year annual revenue & margin trajectories for charts."""
+    try:
+        import pandas as pd
+        t = yf.Ticker(ticker)
+
+        # 1. Price History (1y)
+        hist = t.history(period="1y")
+        price_dates = []
+        close_prices = []
+        volumes = []
+
+        if hist is not None and not hist.empty:
+            for idx, row in hist.iterrows():
+                date_str = idx.strftime("%b %d, %Y") if hasattr(idx, 'strftime') else str(idx)[:10]
+                price_dates.append(date_str)
+                close_prices.append(round(float(row['Close']), 2))
+                volumes.append(int(row['Volume']))
+
+        # 2. Annual Financials & Margins (chronological order)
+        fin = t.financials
+        years = []
+        revenues = []
+        gross_profits = []
+        operating_incomes = []
+        net_incomes = []
+        gross_margins = []
+        operating_margins = []
+        net_margins = []
+
+        if fin is not None and not fin.empty:
+            cols = list(fin.columns[:4])
+            cols.reverse()  # Sort from oldest to newest
+            for c in cols:
+                yr_str = str(c.year) if hasattr(c, 'year') else str(c)[:4]
+                years.append(yr_str)
+
+                rev = fin.loc["Total Revenue", c] if "Total Revenue" in fin.index else 0
+                gp = fin.loc["Gross Profit", c] if "Gross Profit" in fin.index else 0
+                op = fin.loc["Operating Income", c] if "Operating Income" in fin.index else 0
+                ni = fin.loc["Net Income", c] if "Net Income" in fin.index else 0
+
+                rev_val = float(rev) if rev and not pd.isna(rev) else 0.0
+                gp_val = float(gp) if gp and not pd.isna(gp) else 0.0
+                op_val = float(op) if op and not pd.isna(op) else 0.0
+                ni_val = float(ni) if ni and not pd.isna(ni) else 0.0
+
+                # In billions USD
+                revenues.append(round(rev_val / 1e9, 2))
+                gross_profits.append(round(gp_val / 1e9, 2))
+                operating_incomes.append(round(op_val / 1e9, 2))
+                net_incomes.append(round(ni_val / 1e9, 2))
+
+                # Profitability Margins %
+                gm = round((gp_val / rev_val) * 100, 1) if rev_val > 0 else 0.0
+                om = round((op_val / rev_val) * 100, 1) if rev_val > 0 else 0.0
+                nm = round((ni_val / rev_val) * 100, 1) if rev_val > 0 else 0.0
+
+                gross_margins.append(gm)
+                operating_margins.append(om)
+                net_margins.append(nm)
+
+        info = t.info or {}
+        return {
+            "price_history": {
+                "dates": price_dates,
+                "prices": close_prices,
+                "volumes": volumes,
+                "currency": info.get("currency", "USD")
+            },
+            "financial_trends": {
+                "years": years,
+                "revenues_billions": revenues,
+                "gross_profits_billions": gross_profits,
+                "operating_incomes_billions": operating_incomes,
+                "net_incomes_billions": net_incomes,
+                "gross_margins": gross_margins,
+                "operating_margins": operating_margins,
+                "net_margins": net_margins
+            }
+        }
+    except Exception as e:
+        logger.error(f"Error fetching chart data for {ticker}: {e}")
+        return {
+            "price_history": {"dates": [], "prices": [], "volumes": [], "currency": "USD"},
+            "financial_trends": {"years": [], "revenues_billions": [], "gross_margins": [], "operating_margins": [], "net_margins": []}
+        }

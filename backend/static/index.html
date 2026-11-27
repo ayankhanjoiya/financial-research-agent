@@ -6,6 +6,7 @@
   <title>AI Financial Research Agent — Multi-Agent Intelligence</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -193,6 +194,10 @@
         <button onclick="switchTab('report')" id="tab-btn-report" class="py-3 px-4 text-xs font-semibold border-b-2 border-sky-500 text-sky-400 flex items-center space-x-2 whitespace-nowrap">
           <span>Equity Research Memorandum</span>
         </button>
+        <button onclick="switchTab('charts')" id="tab-btn-charts" class="py-3 px-4 text-xs font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 whitespace-nowrap">
+          <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+          <span>Interactive Charts</span>
+        </button>
         <button onclick="switchTab('financials')" id="tab-btn-financials" class="py-3 px-4 text-xs font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 whitespace-nowrap">
           <span>Financials & Valuation</span>
         </button>
@@ -219,6 +224,53 @@
             <svg class="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             <p class="text-sm font-medium">Select or enter a company ticker above and click "Run Research".</p>
             <p class="text-xs text-slate-600 mt-1">The LangGraph swarm will assemble fundamental, SEC, competitor, and news data.</p>
+          </div>
+        </div>
+
+        <!-- Tab: Interactive Financial Charts -->
+        <div id="tab-charts" class="hidden space-y-6">
+          <!-- Chart 1: 1-Year Stock Price Trend -->
+          <div class="bg-slate-950 p-5 rounded-2xl border border-slate-800">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 mb-4 border-b border-slate-800/80 gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+                  <span>1-Year Historical Price Performance</span>
+                  <span id="chart-currency-badge" class="text-[10px] font-mono bg-sky-950 text-sky-400 border border-sky-800/60 rounded px-1.5 py-0.5">USD</span>
+                </h3>
+                <p class="text-xs text-slate-400 mt-0.5">Daily closing prices with interactive tooltips</p>
+              </div>
+              <div id="price-stats-badge" class="flex items-center space-x-4 text-xs font-mono">
+                <!-- Injected stats: High, Low, Latest -->
+              </div>
+            </div>
+            <div class="h-72 w-full relative">
+              <canvas id="priceChartCanvas"></canvas>
+            </div>
+          </div>
+
+          <!-- Row of 2 Charts: Revenue & Margins -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Chart 2: Annual Revenue & Earnings Trajectory -->
+            <div class="bg-slate-950 p-5 rounded-2xl border border-slate-800">
+              <div class="pb-3 mb-4 border-b border-slate-800/80">
+                <h3 class="text-sm font-bold text-white">Annual Financial Growth Trajectory</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Total Revenue, Gross Profit & Net Income ($ Billions)</p>
+              </div>
+              <div class="h-64 w-full relative">
+                <canvas id="revenueChartCanvas"></canvas>
+              </div>
+            </div>
+
+            <!-- Chart 3: Margin Expansion Trends -->
+            <div class="bg-slate-950 p-5 rounded-2xl border border-slate-800">
+              <div class="pb-3 mb-4 border-b border-slate-800/80">
+                <h3 class="text-sm font-bold text-white">Profitability Margins Trend (%)</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Gross, Operating & Net Profit Margins evolution</p>
+              </div>
+              <div class="h-64 w-full relative">
+                <canvas id="marginsChartCanvas"></canvas>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -267,7 +319,7 @@
 
     function switchTab(tab) {
       activeTab = tab;
-      const tabs = ['report', 'financials', 'news', 'competitors', 'risks', 'logs'];
+      const tabs = ['report', 'charts', 'financials', 'news', 'competitors', 'risks', 'logs'];
       tabs.forEach(t => {
         const btn = document.getElementById(`tab-btn-${t}`);
         const content = document.getElementById(`tab-${t}`);
@@ -279,6 +331,9 @@
           content.classList.add('hidden');
         }
       });
+      if (tab === 'charts' && researchResult && researchResult.financial_data && researchResult.financial_data.chart_data) {
+        setTimeout(() => renderCharts(researchResult.financial_data.chart_data), 50);
+      }
     }
 
     function updateAgentCard(name, status, message, time) {
@@ -330,6 +385,214 @@
       logsContainer.scrollTop = logsContainer.scrollHeight;
     }
 
+    let priceChart = null;
+    let revenueChart = null;
+    let marginsChart = null;
+
+    function renderCharts(chartData) {
+      if (!chartData) return;
+
+      const priceHistory = chartData.price_history || {};
+      const financialTrends = chartData.financial_trends || {};
+
+      // 1. Price History Line Chart
+      const priceCanvas = document.getElementById('priceChartCanvas');
+      if (priceCanvas && priceHistory.dates && priceHistory.dates.length > 0) {
+        if (priceChart) priceChart.destroy();
+
+        const dates = priceHistory.dates;
+        const prices = priceHistory.prices;
+        const minPrice = Math.min(...prices);
+        const maxPrice = Math.max(...prices);
+        const latestPrice = prices[prices.length - 1];
+        const isUp = latestPrice >= prices[0];
+        const strokeColor = isUp ? '#10b981' : '#f43f5e';
+        const gradientColor = isUp ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.12)';
+
+        const statsBadge = document.getElementById('price-stats-badge');
+        if (statsBadge) {
+          statsBadge.innerHTML = `
+            <span class="text-slate-400">52W Low: <b class="text-slate-200">$${minPrice}</b></span>
+            <span class="text-slate-400">52W High: <b class="text-slate-200">$${maxPrice}</b></span>
+            <span class="text-slate-400">Latest: <b class="${isUp ? 'text-emerald-400' : 'text-rose-400'}">$${latestPrice}</b></span>
+          `;
+        }
+
+        const currBadge = document.getElementById('chart-currency-badge');
+        if (currBadge && priceHistory.currency) {
+          currBadge.innerText = priceHistory.currency;
+        }
+
+        const ctx = priceCanvas.getContext('2d');
+        priceChart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: dates,
+            datasets: [{
+              label: 'Close Price',
+              data: prices,
+              borderColor: strokeColor,
+              backgroundColor: gradientColor,
+              borderWidth: 2,
+              fill: true,
+              pointRadius: 0,
+              pointHoverRadius: 4,
+              tension: 0.1
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                mode: 'index',
+                intersect: false,
+                callbacks: {
+                  label: (context) => ` Price: $${context.parsed.y.toFixed(2)}`
+                }
+              }
+            },
+            scales: {
+              x: {
+                grid: { color: 'rgba(255, 255, 255, 0.04)' },
+                ticks: { color: '#64748b', maxTicksLimit: 8, font: { size: 10 } }
+              },
+              y: {
+                grid: { color: 'rgba(255, 255, 255, 0.04)' },
+                ticks: {
+                  color: '#64748b',
+                  font: { size: 10 },
+                  callback: (val) => `$${val}`
+                }
+              }
+            }
+          }
+        });
+      }
+
+      // 2. Annual Revenue & Profit Bar Chart
+      const revCanvas = document.getElementById('revenueChartCanvas');
+      if (revCanvas && financialTrends.years && financialTrends.years.length > 0) {
+        if (revenueChart) revenueChart.destroy();
+        const ctx = revCanvas.getContext('2d');
+        revenueChart = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: financialTrends.years,
+            datasets: [
+              {
+                label: 'Total Revenue ($B)',
+                data: financialTrends.revenues_billions,
+                backgroundColor: 'rgba(56, 189, 248, 0.85)',
+                borderRadius: 4
+              },
+              {
+                label: 'Gross Profit ($B)',
+                data: financialTrends.gross_profits_billions,
+                backgroundColor: 'rgba(99, 102, 241, 0.85)',
+                borderRadius: 4
+              },
+              {
+                label: 'Net Income ($B)',
+                data: financialTrends.net_incomes_billions,
+                backgroundColor: 'rgba(16, 185, 129, 0.85)',
+                borderRadius: 4
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { labels: { color: '#94a3b8', font: { size: 10 } } },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => ` ${ctx.dataset.label}: $${ctx.parsed.y}B`
+                }
+              }
+            },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 10 } } },
+              y: {
+                grid: { color: 'rgba(255, 255, 255, 0.04)' },
+                ticks: {
+                  color: '#64748b',
+                  font: { size: 10 },
+                  callback: (val) => `$${val}B`
+                }
+              }
+            }
+          }
+        });
+      }
+
+      // 3. Margin Expansion / Compression Line Chart
+      const marginCanvas = document.getElementById('marginsChartCanvas');
+      if (marginCanvas && financialTrends.years && financialTrends.years.length > 0) {
+        if (marginsChart) marginsChart.destroy();
+        const ctx = marginCanvas.getContext('2d');
+        marginsChart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: financialTrends.years,
+            datasets: [
+              {
+                label: 'Gross Margin %',
+                data: financialTrends.gross_margins,
+                borderColor: '#f59e0b',
+                backgroundColor: '#f59e0b',
+                borderWidth: 2,
+                pointRadius: 3,
+                tension: 0.2
+              },
+              {
+                label: 'Operating Margin %',
+                data: financialTrends.operating_margins,
+                borderColor: '#38bdf8',
+                backgroundColor: '#38bdf8',
+                borderWidth: 2,
+                pointRadius: 3,
+                tension: 0.2
+              },
+              {
+                label: 'Net Margin %',
+                data: financialTrends.net_margins,
+                borderColor: '#10b981',
+                backgroundColor: '#10b981',
+                borderWidth: 2,
+                pointRadius: 3,
+                tension: 0.2
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { labels: { color: '#94a3b8', font: { size: 10 } } },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => ` ${ctx.dataset.label}: ${ctx.parsed.y}%`
+                }
+              }
+            },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 10 } } },
+              y: {
+                grid: { color: 'rgba(255, 255, 255, 0.04)' },
+                ticks: {
+                  color: '#64748b',
+                  font: { size: 10 },
+                  callback: (val) => `${val}%`
+                }
+              }
+            }
+          }
+        });
+      }
+    }
+
     function renderFinalData(data) {
       researchResult = data;
       document.getElementById('btn-print').classList.remove('hidden');
@@ -338,6 +601,11 @@
       if (pdfBtn && data.ticker) {
         pdfBtn.href = `/api/research/${data.ticker}/pdf`;
         pdfBtn.classList.remove('hidden');
+      }
+
+      // Render Charts
+      if (data.financial_data && data.financial_data.chart_data) {
+        renderCharts(data.financial_data.chart_data);
       }
 
       // 1. Report Tab

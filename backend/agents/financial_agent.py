@@ -2,7 +2,7 @@ import datetime
 import json
 import logging
 from core.state import ResearchState
-from tools.yfinance_tools import fetch_financial_overview, fetch_financial_statements
+from tools.yfinance_tools import fetch_financial_overview, fetch_financial_statements, fetch_chart_data
 from core.llm import get_gemini_llm
 
 logger = logging.getLogger(__name__)
@@ -21,6 +21,7 @@ def financial_node(state: ResearchState) -> ResearchState:
     
     overview = fetch_financial_overview(ticker)
     statements = fetch_financial_statements(ticker)
+    chart_data = fetch_chart_data(ticker)
     
     # Financial Analysis with Gemini
     llm = get_gemini_llm()
@@ -59,6 +60,7 @@ Provide a concise, quantitative evaluation covering:
     financial_data = {
         "overview": overview,
         "statements": statements,
+        "chart_data": chart_data,
         "ai_analysis": ai_summary
     }
     
